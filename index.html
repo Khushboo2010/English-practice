@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My English Practice</title>
+<style>
+ body{font-family:Arial,sans-serif;margin:0;background:#f4f6fb;color:#1f2937}
+ header{background:#4f46e5;color:#fff;padding:14px;text-align:center;font-size:20px}
+ nav{display:flex;flex-wrap:wrap;gap:6px;padding:10px;background:#e0e7ff}
+ nav button{flex:1;padding:10px;border:0;border-radius:8px;background:#fff;font-size:15px}
+ nav button.on{background:#4f46e5;color:#fff}
+ section{display:none;padding:14px;max-width:760px;margin:auto}
+ section.on{display:block}
+ .card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 4px #0002}
+ button.act{padding:10px 16px;border:0;border-radius:8px;background:#4f46e5;color:#fff;font-size:15px;margin:4px 4px 4px 0}
+ .w{padding:1px 2px;border-radius:4px}
+ .ok{background:#bbf7d0}.bad{background:#fecaca}
+ textarea{width:100%;min-height:160px;font-size:16px;box-sizing:border-box}
+ .big{font-size:28px;font-weight:bold;text-align:center}
+</style>
+</head>
+<body>
+<header>My English Practice</header>
+<nav id="nav">
+ <button data-t="read" class="on">Reading</button>
+ <button data-t="speak">Speaking</button>
+ <button data-t="write">Writing</button>
+ <button data-t="vocab">Vocabulary</button>
+ <button data-t="prog">Progress</button>
+</nav>
+
+<section id="read" class="on">
+ <div class="card"><div id="para" style="font-size:20px;line-height:1.8"></div></div>
+ <button class="act" id="rStart">Start reading</button>
+ <button class="act" id="rStop">Finish</button>
+ <button class="act" id="rNew">New paragraph</button>
+ <div class="card" id="rResult"></div>
+</section>
+
+<section id="speak">
+ <div class="card"><div class="big" id="sTopic"></div></div>
+ <div class="card"><div class="big" id="sTimer">01:30</div></div>
+ <button class="act" id="sNew">New topic</button>
+ <button class="act" id="sStart">Start speaking</button>
+ <button class="act" id="sStop">Stop</button>
+ <div class="card"><b>What you said:</b><div id="sText"></div></div>
+ <div class="card" id="sFeed"></div>
+</section>
+
+<section id="write">
+ <div class="card" id="wSituation" style="font-size:18px"></div>
+ <div class="card"><div class="big" id="wTimer">04:00</div></div>
+ <button class="act" id="wNew">New situation</button>
+ <button class="act" id="wStart">Start timer</button>
+ <textarea id="wText" placeholder="Write your answer here..."></textarea>
+ <button class="act" id="wDone">Get feedback</button>
+ <div class="card" id="wFeed"></div>
+</section>
+
+<section id="vocab">
+ <div class="card" id="vList"></div>
+ <button class="act" id="vMore">Show five more words</button>
+</section>
+
+<section id="prog">
+ <div class="card" id="pBody"></div>
+</section>
+
+<script>
+const $=s=>document.querySelector(s);
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){localStorage.setItem(k,JSON.stringify(v))}};
+const today=()=>new Date().toISOString().slice(0,10);
+function logSession(type,extra){const l=store.get('log',[]);l.push({date:today(),type,...extra});store.set('log',l)}
+function say(t){const u=new SpeechSynthesisUtterance(t);u.lang='en-GB';u.rate=0.85;speechSynthesis.cancel();speechSynthesis.speak(u)}
+document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{
+ document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));
+ document.querySelectorAll('section').forEach(x=>x.classList.remove('on'));
+ b.classList.add('on');$('#'+b.dataset.t).classList.add('on');
+ if(b.dataset.t==='prog')showProgress();
+});
+
+const PARAS=[
+"Thank you for joining the call today. I would like to walk you through our project timeline and highlight a few deliverables that need your approval. If anything is unclear, please feel free to interrupt me at any point.",
+"Last weekend I visited a small town near the coast with my family. The weather was pleasant, the food was delicious, and everyone seemed relaxed. It was a refreshing break from our usual hectic routine.",
+"Our client has requested a revised proposal by Friday. To meet this deadline, we need to coordinate with the finance team, verify the figures, and ensure the document is consistent and accurate.",
+"I usually start my morning with a short walk and a cup of tea. It helps me stay focused and organised before I open my laptop and begin reviewing the priorities for the day.",
+"We appreciate your patience while we investigate this issue. Our team is working to resolve it as quickly as possible, and we will keep you informed about every significant update."
+];
+let curPara='',rec=null,words=[],hit=[];
+const norm=w=>w.toLowerCase().replace(/[^a-z']/g,'');
+function newPara(){curPara=PARAS[Math.floor(Math.random()*PARAS.length)];words=curPara.split(/\s+/);hit=words.map(()=>null);drawPara();$('#rResult').innerHTML=''}
+function drawPara(){$('#para').innerHTML=words.map((w,i)=>`<span class="w ${hit[i]===true?'ok':hit[i]===false?'bad':''}">${w}</span>`).join(' ')}
+$('#rNew').onclick=newPara;
+$('#rStart').onclick=()=>{
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){alert('Please use Chrome for this feature.');return}
+ rec=new SR();rec.lang='en-IN';rec.continuous=true;rec.interimResults=false;
+ rec.onresult=e=>{
+  const said=Array.from(e.results).map(r=>r[0].transcript).join(' ').split(/\s+/).map(norm).filter(Boolean);
+  let j=0;
+  words.forEach((w,i)=>{const n=norm(w);const k=said.indexOf(n,Math.max(0,j-2));if(k>=0&&k<=j+4){hit[i]=true;j=k+1}else if(i<j+1){hit[i]=false}});
+  drawPara();
+ };
+ rec.onend=()=>{};rec.start();
+};
+$('#rStop').onclick=()=>{
+ if(rec)rec.stop();
+ words.forEach((w,i)=>{if(hit[i]!==true)hit[i]=false});drawPara();
+ const wrong=words.filter((w,i)=>hit[i]===false).map(w=>w.replace(/[^A-Za-z']/g,'')).filter(Boolean);
+ $('#rResult').innerHTML='<b>Words to practise ('+wrong.length+'):</b><br>'+(wrong.map(w=>`<button class="act" onclick="say('${w}')">&#128266; ${w}</button>`).join('')||'Great reading!');
+ logSession('reading',{wrong});
+};
+newPara();
+
+const TOPICS=['Deadline','Feedback','Teamwork','Weekend plans','Customer complaint','Learning something new','Remote work','Travel','Time management','A difficult conversation'];
+const SITS=[
+'A client is unhappy because a deliverable was delayed by two days. Write an email apologising and explaining your plan.',
+'Your manager asks for a status update on your project. Write a short update covering progress, risks and next steps.',
+'A friend invites you to an event but you cannot attend. Write a polite message declining and suggesting another plan.',
+'You must request a colleague for help with an urgent task. Write a clear, courteous message.',
+'A new team member joins tomorrow. Write a welcome note introducing yourself and the team.'
+];
+const WORDS=[
+['Clarify','to make something clear','Could you clarify the deadline for this task?'],
+['Prioritise','to decide what is most important','We need to prioritise the client request.'],
+['Streamline','to make a process simpler','This tool will streamline our reporting.'],
+['Escalate','to pass an issue to a senior person','I will escalate this to my manager.'],
+['Feasible','possible to do','Delivering by Friday is feasible.'],
+['Follow up','to check again after a first contact','I will follow up with you tomorrow.'],
+['Accommodate','to adjust to someone\'s needs','We can accommodate your schedule.'],
+['Concise','short and clear','Please keep the summary concise.'],
+['Proactive','acting early, before problems arise','She is proactive about client needs.'],
+['Alignment','agreement on direction','We need alignment before we proceed.'],
+['Bandwidth','capacity to take on work','I do not have the bandwidth this week.'],
+['Outline','to describe the main points','Let me outline the plan.'],
+['Reliable','dependable','He is a reliable team member.'],
+['Resolve','to find a solution','We will resolve the issue today.'],
+['Appreciate','to value or be grateful for','I appreciate your quick response.']
+];
+function countdown(el,secs,done){let t=secs;const f=()=>{el.textContent=String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')};f();const id=setInterval(()=>{t--;f();if(t<=0){clearInterval(id);done&&done()}},1000);return ()=>clearInterval(id)}
+function pick(a){return a[Math.floor(Math.random()*a.length)]}
+
+let sRec=null,sStopTimer=null,sSaid='';
+function newTopic(){$('#sTopic').textContent=pick(TOPICS);$('#sText').textContent='';$('#sFeed').innerHTML=''}
+$('#sNew').onclick=newTopic;newTopic();
+$('#sStart').onclick=()=>{
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){alert('Please use Chrome');return}
+ sSaid='';sRec=new SR();sRec.lang='en-IN';sRec.continuous=true;sRec.interimResults=true;
+ sRec.onresult=e=>{sSaid=Array.from(e.results).map(r=>r[0].transcript).join(' ');$('#sText').textContent=sSaid};
+ sRec.start();sStopTimer=countdown($('#sTimer'),90,()=>$('#sStop').click());
+};
+$('#sStop').onclick=()=>{
+ if(sRec)sRec.stop();if(sStopTimer)sStopTimer();
+ const n=sSaid.split(/\s+/).filter(Boolean).length;
+ const fillers=(sSaid.toLowerCase().match(/\b(um|uh|like|you know|basically)\b/g)||[]).length;
+ $('#sFeed').innerHTML='<b>Quick check:</b> you spoke '+n+' words with '+fillers+' filler words. Copy your text and ask Claude for full grammar feedback.';
+ logSession('speaking',{words:n,fillers});
+};
+
+function newSit(){$('#wSituation').textContent=pick(SITS);$('#wText').value='';$('#wFeed').innerHTML=''}
+$('#wNew').onclick=newSit;newSit();
+let wStop=null;
+$('#wStart').onclick=()=>{if(wStop)wStop();wStop=countdown($('#wTimer'),240)};
+$('#wDone').onclick=()=>{
+ const txt=$('#wText').value.trim();
+ if(!txt){alert('Write something first');return}
+ if(wStop)wStop();
+ const sentences=txt.split(/[.!?]+/).filter(s=>s.trim()).length;
+ $('#wFeed').innerHTML='<b>Saved.</b> '+txt.split(/\s+/).length+' words in '+sentences+' sentences. For grammar fixes and a better version, copy your text and ask Claude: "Correct this and give me a better professional version."';
+ logSession('writing',{words:txt.split(/\s+/).length});
+};
+
+let vStart=0;
+function showWords(){
+ const day=Math.floor(Date.now()/86400000);
+ const out=[];for(let i=0;i<5;i++)out.push(WORDS[(day*5+vStart+i)%WORDS.length]);
+ $('#vList').innerHTML=out.map(w=>`<p><b>${w[0]}</b> - ${w[1]}<br><i>${w[2]}</i> <button class="act" onclick="say('${w[0]}')">&#128266;</button></p>`).join('');
+}
+$('#vMore').onclick=()=>{vStart+=5;showWords()};showWords();
+
+function showProgress(){
+ const l=store.get('log',[]);
+ const days={};l.forEach(x=>{days[x.date]=days[x.date]||{reading:0,speaking:0,writing:0};days[x.date][x.type]++});
+ const miss={};l.filter(x=>x.type==='reading').forEach(x=>x.wrong.forEach(w=>{const k=w.toLowerCase();miss[k]=(miss[k]||0)+1}));
+ const top=Object.entries(miss).sort((a,b)=>b[1]-a[1]).slice(0,10);
+ $('#pBody').innerHTML='<h3>Sessions by day</h3>'+(Object.keys(days).sort().reverse().map(d=>`<p><b>${d}</b>: reading ${days[d].reading}, speaking ${days[d].speaking}, writing ${days[d].writing}</p>`).join('')||'No sessions yet.')+'<h3>Words you miss most</h3>'+(top.map(t=>t[0]+' ('+t[1]+')').join(', ')||'None yet.');
+}
+</script>
+</body>
+</html>
