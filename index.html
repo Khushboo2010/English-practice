@@ -8,16 +8,23 @@
  body{font-family:Arial,sans-serif;margin:0;background:#f4f6fb;color:#1f2937}
  header{background:#4f46e5;color:#fff;padding:14px;text-align:center;font-size:20px}
  nav{display:flex;flex-wrap:wrap;gap:6px;padding:10px;background:#e0e7ff}
- nav button{flex:1;padding:10px;border:0;border-radius:8px;background:#fff;font-size:15px}
+ nav button{flex:1;min-width:30%;padding:10px;border:0;border-radius:8px;background:#fff;font-size:15px}
  nav button.on{background:#4f46e5;color:#fff}
  section{display:none;padding:14px;max-width:760px;margin:auto}
  section.on{display:block}
  .card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 4px #0002}
  button.act{padding:10px 16px;border:0;border-radius:8px;background:#4f46e5;color:#fff;font-size:15px;margin:4px 4px 4px 0}
+ button.alt{background:#fff;color:#4f46e5;border:2px solid #4f46e5}
  .w{padding:1px 2px;border-radius:4px}
  .ok{background:#bbf7d0}.bad{background:#fecaca}
+ .cur{text-decoration:underline;text-decoration-thickness:3px;text-decoration-color:#4f46e5;background:#e0e7ff}
  textarea{width:100%;min-height:160px;font-size:16px;box-sizing:border-box}
- .big{font-size:28px;font-weight:bold;text-align:center}
+ .big{font-size:26px;font-weight:bold;text-align:center}
+ .good{background:#dcfce7;border-left:5px solid #16a34a;padding:8px;margin:6px 0;border-radius:6px}
+ .fix{background:#fee2e2;border-left:5px solid #dc2626;padding:8px;margin:6px 0;border-radius:6px}
+ .cmp{display:grid;grid-template-columns:1fr;gap:8px}
+ .box{background:#f9fafb;border:1px solid #d1d5db;border-radius:8px;padding:10px}
+ small{color:#6b7280}
 </style>
 </head>
 <body>
@@ -27,23 +34,26 @@
  <button data-t="speak">Speaking</button>
  <button data-t="write">Writing</button>
  <button data-t="vocab">Vocabulary</button>
+ <button data-t="saved">Saved</button>
  <button data-t="prog">Progress</button>
 </nav>
 
 <section id="read" class="on">
- <div class="card"><div id="para" style="font-size:20px;line-height:1.8"></div></div>
+ <div class="card"><div id="para" style="font-size:19px;line-height:1.9"></div></div>
  <button class="act" id="rStart">Start reading</button>
  <button class="act" id="rStop">Finish</button>
- <button class="act" id="rNew">New paragraph</button>
+ <button class="act alt" id="rNew">New paragraph</button>
  <div class="card" id="rResult"></div>
 </section>
 
 <section id="speak">
  <div class="card"><div class="big" id="sTopic"></div></div>
- <div class="card"><div class="big" id="sTimer">01:30</div></div>
- <button class="act" id="sNew">New topic</button>
+ <div class="card"><div class="big" id="sTimer">02:00</div></div>
+ <button class="act alt" id="sNew">New topic</button>
  <button class="act" id="sStart">Start speaking</button>
  <button class="act" id="sStop">Stop</button>
+ <button class="act alt" id="sHelp">Help me</button>
+ <div class="card" id="sHelpBox" style="display:none"></div>
  <div class="card"><b>What you said:</b><div id="sText"></div></div>
  <div class="card" id="sFeed"></div>
 </section>
@@ -51,7 +61,7 @@
 <section id="write">
  <div class="card" id="wSituation" style="font-size:18px"></div>
  <div class="card"><div class="big" id="wTimer">04:00</div></div>
- <button class="act" id="wNew">New situation</button>
+ <button class="act alt" id="wNew">New situation</button>
  <button class="act" id="wStart">Start timer</button>
  <textarea id="wText" placeholder="Write your answer here..."></textarea>
  <button class="act" id="wDone">Get feedback</button>
@@ -63,6 +73,10 @@
  <button class="act" id="vMore">Show five more words</button>
 </section>
 
+<section id="saved">
+ <div class="card" id="svList"></div>
+</section>
+
 <section id="prog">
  <div class="card" id="pBody"></div>
 </section>
@@ -71,56 +85,156 @@
 const $=s=>document.querySelector(s);
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){localStorage.setItem(k,JSON.stringify(v))}};
 const today=()=>new Date().toISOString().slice(0,10);
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 function logSession(type,extra){const l=store.get('log',[]);l.push({date:today(),type,...extra});store.set('log',l)}
 function say(t){const u=new SpeechSynthesisUtterance(t);u.lang='en-GB';u.rate=0.85;speechSynthesis.cancel();speechSynthesis.speak(u)}
+function pick(a){return a[Math.floor(Math.random()*a.length)]}
+function countdown(el,secs,done){let t=secs;const f=()=>{el.textContent=String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')};f();const id=setInterval(()=>{t--;f();if(t<=0){clearInterval(id);done&&done()}},1000);return ()=>clearInterval(id)}
 document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{
  document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));
  document.querySelectorAll('section').forEach(x=>x.classList.remove('on'));
  b.classList.add('on');$('#'+b.dataset.t).classList.add('on');
  if(b.dataset.t==='prog')showProgress();
+ if(b.dataset.t==='saved')showSaved();
 });
 
+/* ---------- FREE GRAMMAR CHECK (LanguageTool, no key) ---------- */
+async function grammarFeedback(text,box,speechMode){
+ box.innerHTML='Checking your English...';
+ try{
+  const body=new URLSearchParams({text:text,language:'en-US'});
+  const r=await fetch('https://api.languagetool.org/v2/check',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
+  const d=await r.json();
+  let matches=d.matches||[];
+  if(speechMode){matches=matches.filter(m=>!['UPPERCASE_SENTENCE_START','PUNCTUATION','COMMA','EN_UNPAIRED','WHITESPACE'].some(k=>(m.rule.id||'').includes(k))&&m.rule.category.id!=='TYPOGRAPHY'&&m.rule.category.id!=='PUNCTUATION'&&m.rule.category.id!=='CASING')}
+  let fixed=text;
+  const sorted=[...matches].sort((a,b)=>b.offset-a.offset);
+  sorted.forEach(m=>{if(m.replacements&&m.replacements.length){fixed=fixed.slice(0,m.offset)+m.replacements[0].value+fixed.slice(m.offset+m.length)}});
+  let marked='',pos=0;
+  [...matches].sort((a,b)=>a.offset-b.offset).forEach(m=>{if(m.offset<pos)return;marked+=esc(text.slice(pos,m.offset))+'<span class="w bad">'+esc(text.slice(m.offset,m.offset+m.length))+'</span>';pos=m.offset+m.length});
+  marked+=esc(text.slice(pos));
+  let h='<h3>Your feedback</h3>';
+  if(!matches.length){h+='<div class="good">Great! I could not find any grammar mistakes. Well done.</div>'}
+  else{h+='<div class="good">Good effort. I found '+matches.length+' thing(s) to improve. Mistakes are highlighted in red.</div>'}
+  h+='<div class="cmp"><div class="box"><b>Your text</b><br>'+marked+'</div>';
+  h+='<div class="box"><b>Improved version</b><br>'+esc(fixed)+'</div></div>';
+  if(matches.length){h+='<h3>What to fix</h3>'+[...matches].sort((a,b)=>a.offset-b.offset).map(m=>'<div class="fix"><b>'+esc(text.slice(m.offset,m.offset+m.length))+'</b> &rarr; '+esc((m.replacements[0]||{}).value||'(check this part)')+'<br><small>'+esc(m.message)+'</small></div>').join('')}
+  box.innerHTML=h;
+  return matches.length;
+ }catch(e){box.innerHTML='<div class="fix">Could not reach the grammar checker. Please check your internet and try again.</div>';return 0}
+}
+
+/* ---------- READING ---------- */
 const PARAS=[
-"Thank you for joining the call today. I would like to walk you through our project timeline and highlight a few deliverables that need your approval. If anything is unclear, please feel free to interrupt me at any point.",
-"Last weekend I visited a small town near the coast with my family. The weather was pleasant, the food was delicious, and everyone seemed relaxed. It was a refreshing break from our usual hectic routine.",
-"Our client has requested a revised proposal by Friday. To meet this deadline, we need to coordinate with the finance team, verify the figures, and ensure the document is consistent and accurate.",
-"I usually start my morning with a short walk and a cup of tea. It helps me stay focused and organised before I open my laptop and begin reviewing the priorities for the day.",
-"We appreciate your patience while we investigate this issue. Our team is working to resolve it as quickly as possible, and we will keep you informed about every significant update."
+"Good morning, everyone. Thank you for joining the team meeting. Let me start with a quick update on our weekly targets. We have completed most of the pending reports, but two tasks are still open. I will need some support from the finance team to verify the final figures. Please let me know if you face any issue with the data. After this meeting, I will share the updated tracker by email. If anyone needs more time, kindly inform me by noon. Our goal is to finish everything before Friday so that we can review it calmly. Thank you all for your cooperation.",
+"Hello sir, may I give you a short update on the project? We have finished the first phase and the results look encouraging. However, we found a small delay in the approval from the vendor. I have already followed up with them twice, and they promised to reply by tomorrow. In the meantime, my team is working on the next set of deliverables. I would like to suggest a short call on Thursday to align on priorities. Please let me know if that timing works for you. I will keep you informed about every important change.",
+"Hi Rahul, do you have a few minutes to help me with something? I am preparing a report for the client and I am not sure about this calculation. Could you please look at the sheet and tell me if the formula is correct? I do not want to send the wrong number by mistake. I am still learning how things work here, so I really appreciate your guidance. If you are busy right now, we can sit together after lunch. Thank you so much for always being so supportive and patient with me.",
+"Good afternoon, this is Khushboo speaking from the finance team. Thank you for taking my call. I am calling regarding the invoice we sent last week. We noticed that the payment is still pending, and I wanted to check if you need any additional documents from us. We are happy to resend the invoice or clarify any details. Could you please confirm when we can expect the payment? I will also send you a short summary by email for your reference. Thank you for your time, and have a wonderful day.",
+"Dear team, I am sharing the monthly report for your review. Please find the key points below. Revenue has increased slightly compared to the last quarter, while expenses have remained stable. There are two areas where we need to improve our tracking and documentation. I request everyone to check their sections and send any corrections by Wednesday. After that, I will finalise the report and submit it to the management. If you have any questions or suggestions, please feel free to reach out to me anytime. Thank you for your hard work."
 ];
-let curPara='',rec=null,words=[],hit=[];
+let words=[],hit=[],heard=[],pos=0,rec=null;
 const norm=w=>w.toLowerCase().replace(/[^a-z']/g,'');
-function newPara(){curPara=PARAS[Math.floor(Math.random()*PARAS.length)];words=curPara.split(/\s+/);hit=words.map(()=>null);drawPara();$('#rResult').innerHTML=''}
-function drawPara(){$('#para').innerHTML=words.map((w,i)=>`<span class="w ${hit[i]===true?'ok':hit[i]===false?'bad':''}">${w}</span>`).join(' ')}
-$('#rNew').onclick=newPara;
+function newPara(){const p=pick(PARAS);words=p.split(/\s+/);hit=words.map(()=>null);heard=words.map(()=>'');pos=0;drawPara();$('#rResult').innerHTML=''}
+function drawPara(){$('#para').innerHTML=words.map((w,i)=>`<span class="w ${hit[i]===true?'ok':hit[i]===false?'bad':''} ${i===pos&&rec?'cur':''}">${esc(w)}</span>`).join(' ')}
+function lev(a,b){const m=[];for(let i=0;i<=a.length;i++){m[i]=[i]}for(let j=0;j<=b.length;j++)m[0][j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)m[i][j]=Math.min(m[i-1][j]+1,m[i][j-1]+1,m[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return m[a.length][b.length]}
+function similar(a,b){if(a===b)return true;if(!a||!b)return false;return lev(a,b)<=(b.length>5?1:0)}
+$('#rNew').onclick=()=>{if(rec){const r=rec;rec=null;try{r.stop()}catch(e){}}newPara()};
 $('#rStart').onclick=()=>{
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!SR){alert('Please use Chrome for this feature.');return}
- rec=new SR();rec.lang='en-IN';rec.continuous=true;rec.interimResults=false;
- rec.onresult=e=>{
-  const said=Array.from(e.results).map(r=>r[0].transcript).join(' ').split(/\s+/).map(norm).filter(Boolean);
-  let j=0;
-  words.forEach((w,i)=>{const n=norm(w);const k=said.indexOf(n,Math.max(0,j-2));if(k>=0&&k<=j+4){hit[i]=true;j=k+1}else if(i<j+1){hit[i]=false}});
-  drawPara();
+ if(rec){const o=rec;rec=null;try{o.stop()}catch(e){}}
+ pos=0;hit=words.map(()=>null);heard=words.map(()=>'');
+ const r=new SR();rec=r;r.lang='en-IN';r.continuous=true;r.interimResults=true;
+ r.onresult=e=>{
+  const said=Array.from(e.results).map(x=>x[0].transcript).join(' ').split(/\s+/).map(norm).filter(Boolean);
+  let i=0,s=0;
+  while(i<words.length&&s<said.length){
+   const target=norm(words[i]);
+   if(!target){hit[i]=true;i++;continue}
+   if(similar(said[s],target)){hit[i]=true;heard[i]=said[s];i++;s++}
+   else if(s+1<said.length&&similar(said[s+1],target)){hit[i]=false;heard[i]=said[s];i++;s+=2}
+   else{hit[i]=false;heard[i]=said[s];i++;s++}
+  }
+  pos=i;drawPara();
  };
- rec.onend=()=>{};rec.start();
+ r.onend=()=>{if(rec===r){try{r.start()}catch(e){}}};
+ r.start();drawPara();
 };
 $('#rStop').onclick=()=>{
- if(rec)rec.stop();
- words.forEach((w,i)=>{if(hit[i]!==true)hit[i]=false});drawPara();
- const wrong=words.filter((w,i)=>hit[i]===false).map(w=>w.replace(/[^A-Za-z']/g,'')).filter(Boolean);
- $('#rResult').innerHTML='<b>Words to practise ('+wrong.length+'):</b><br>'+(wrong.map(w=>`<button class="act" onclick="say('${w}')">&#128266; ${w}</button>`).join('')||'Great reading!');
- logSession('reading',{wrong});
+ const r=rec;rec=null;if(r){try{r.stop()}catch(e){}}
+ words.forEach((w,i)=>{if(hit[i]===null)hit[i]=false});pos=-1;drawPara();
+ const wrong=[];words.forEach((w,i)=>{const c=w.replace(/[^A-Za-z']/g,'');if(c&&hit[i]===false)wrong.push({correct:c,heard:heard[i]||'(not heard)'})});
+ $('#rResult').innerHTML='<b>Words to practise ('+wrong.length+'):</b>'+(wrong.map(x=>`<div class="fix">Correct: <b>${esc(x.correct)}</b> &nbsp; | &nbsp; I heard: <b>${esc(x.heard)}</b> <button class="act" onclick="say('${esc(x.correct)}')">&#128266; Listen</button></div>`).join('')||'<div class="good">Great reading!</div>');
+ logSession('reading',{wrong:wrong.map(x=>x.correct)});
 };
 newPara();
 
-const TOPICS=['Deadline','Feedback','Teamwork','Weekend plans','Customer complaint','Learning something new','Remote work','Travel','Time management','A difficult conversation'];
+/* ---------- SPEAKING ---------- */
+const TOPICS={
+ 'Time management':{words:['prioritise','deadline','schedule','balance','distraction','routine'],starters:['One thing that helps me is...','For example, last week I...','The biggest challenge for me is...','Something I want to improve is...']},
+ 'Deadline':{words:['urgent','deliver','on track','delay','extension','pressure'],starters:['When I have a tight deadline, I...','Once, I had to finish...','To stay on track, I usually...','If I cannot meet a deadline, I...']},
+ 'Feedback':{words:['constructive','improve','strength','suggestion','appreciate','learn'],starters:['The best feedback I received was...','When someone criticises my work, I...','I think feedback is important because...','Next time, I will...']},
+ 'Teamwork':{words:['collaborate','support','responsibility','communicate','trust','contribute'],starters:['In a good team, people...','My role in the team is...','Once, we worked together on...','What I enjoy about teamwork is...']},
+ 'Weekend plans':{words:['relax','family','explore','catch up','refreshing','routine'],starters:['This weekend I am planning to...','I usually spend my weekends...','What I enjoy the most is...','If the weather is good, I...']},
+ 'Customer complaint':{words:['apologise','resolve','inconvenience','escalate','patient','solution'],starters:['First, I would listen to...','I would apologise for...','To solve the problem, I would...','Finally, I would follow up by...']},
+ 'Learning something new':{words:['practise','curious','challenge','progress','confident','skill'],starters:['Recently I started learning...','At first it was difficult because...','What helps me is...','In the future, I want to...']},
+ 'Remote work':{words:['flexible','productive','connectivity','meeting','boundary','isolated'],starters:['The advantage of working from home is...','One difficulty is...','To stay productive, I...','I prefer the office because...']},
+ 'Travel':{words:['destination','journey','experience','culture','memorable','explore'],starters:['One place I would love to visit is...','My most memorable trip was...','When I travel, I like to...','What I learned from travelling is...']},
+ 'A difficult conversation':{words:['calm','respectful','listen','honest','misunderstanding','agree'],starters:['I once had to talk about...','To stay calm, I...','The most important thing is to...','In the end, we...']}
+};
+let sRec=null,sStopTimer=null,sSaid='',curTopic='',helpStep=0;
+function newTopic(){curTopic=pick(Object.keys(TOPICS));$('#sTopic').textContent=curTopic;$('#sText').textContent='';$('#sFeed').innerHTML='';$('#sHelpBox').style.display='none';$('#sHelpBox').innerHTML='';helpStep=0}
+$('#sNew').onclick=newTopic;newTopic();
+$('#sHelp').onclick=()=>{
+ const t=TOPICS[curTopic],box=$('#sHelpBox');box.style.display='block';
+ if(helpStep===0){box.innerHTML='<b>Helpful words:</b><br>'+t.words.map(w=>`<button class="act alt" onclick="say('${w}')">${w}</button>`).join('')+'<br><small>Tap Help me again for sentence starters.</small>';helpStep=1}
+ else if(helpStep===1){box.innerHTML+='<hr><b>Start your sentences like this:</b><ul>'+t.starters.map(s=>'<li>'+s+'</li>').join('')+'</ul><small>Tap Help me again for a simple structure.</small>';helpStep=2}
+ else if(helpStep===2){box.innerHTML+='<hr><b>Simple structure to follow:</b><ol><li>Say what it is or what you think.</li><li>Say why it matters.</li><li>Give a real example.</li><li>Say what you will do next.</li></ol>';helpStep=3}
+};
+$('#sStart').onclick=()=>{
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){alert('Please use Chrome');return}
+ if(sStopTimer){sStopTimer();sStopTimer=null}
+ if(sRec){const o=sRec;sRec=null;try{o.stop()}catch(e){}}
+ sSaid='';const r=new SR();sRec=r;r.lang='en-IN';r.continuous=true;r.interimResults=true;
+ r.onresult=e=>{sSaid=Array.from(e.results).map(x=>x[0].transcript).join(' ');$('#sText').textContent=sSaid};
+ r.onend=()=>{if(sRec===r){try{r.start()}catch(e){}}};
+ r.start();sStopTimer=countdown($('#sTimer'),120,()=>$('#sStop').click());
+};
+$('#sStop').onclick=async()=>{
+ const r=sRec;sRec=null;if(r){try{r.stop()}catch(e){}}if(sStopTimer){sStopTimer();sStopTimer=null}
+ const n=sSaid.split(/\s+/).filter(Boolean).length;
+ const fillers=(sSaid.toLowerCase().match(/\b(um|uh|like|you know|basically)\b/g)||[]).length;
+ if(!n){$('#sFeed').innerHTML='I did not hear anything. Please try again.';return}
+ $('#sFeed').innerHTML='<div class="good">You spoke <b>'+n+'</b> words with <b>'+fillers+'</b> filler words.</div><div id="sGram"></div>';
+ const c=await grammarFeedback(sSaid,$('#sGram'),true);
+ logSession('speaking',{words:n,fillers,mistakes:c});
+};
+
+/* ---------- WRITING ---------- */
 const SITS=[
 'A client is unhappy because a deliverable was delayed by two days. Write an email apologising and explaining your plan.',
 'Your manager asks for a status update on your project. Write a short update covering progress, risks and next steps.',
 'A friend invites you to an event but you cannot attend. Write a polite message declining and suggesting another plan.',
 'You must request a colleague for help with an urgent task. Write a clear, courteous message.',
-'A new team member joins tomorrow. Write a welcome note introducing yourself and the team.'
+'A new team member joins tomorrow. Write a welcome note introducing yourself and the team.',
+'You found an error in a report that was already sent. Write an email to your manager explaining it and how you will fix it.'
 ];
+function newSit(){$('#wSituation').textContent=pick(SITS);$('#wText').value='';$('#wFeed').innerHTML=''}
+$('#wNew').onclick=newSit;newSit();
+let wStop=null;
+$('#wStart').onclick=()=>{if(wStop)wStop();wStop=countdown($('#wTimer'),240)};
+$('#wDone').onclick=async()=>{
+ const txt=$('#wText').value.trim();
+ if(!txt){alert('Write something first');return}
+ if(wStop){wStop();wStop=null}
+ const wc=txt.split(/\s+/).length;
+ $('#wFeed').innerHTML='<div class="good">'+wc+' words, '+txt.length+' characters.</div><div id="wGram"></div>';
+ const c=await grammarFeedback(txt,$('#wGram'),false);
+ logSession('writing',{words:wc,mistakes:c});
+};
+
+/* ---------- VOCABULARY AND SAVED WORDS ---------- */
 const WORDS=[
 ['Clarify','to make something clear','Could you clarify the deadline for this task?'],
 ['Prioritise','to decide what is most important','We need to prioritise the client request.'],
@@ -136,57 +250,12 @@ const WORDS=[
 ['Outline','to describe the main points','Let me outline the plan.'],
 ['Reliable','dependable','He is a reliable team member.'],
 ['Resolve','to find a solution','We will resolve the issue today.'],
-['Appreciate','to value or be grateful for','I appreciate your quick response.']
+['Appreciate','to value or be grateful for','I appreciate your quick response.'],
+['Reconcile','to make two sets of figures agree','I will reconcile the accounts by Friday.'],
+['Discrepancy','a difference between things that should match','We found a discrepancy in the invoice.'],
+['Approval','official permission','We are waiting for approval from the manager.'],
+['Forecast','to predict future figures','We forecast higher costs next quarter.'],
+['Deliverable','a result you must hand over','The report is our main deliverable.']
 ];
-function countdown(el,secs,done){let t=secs;const f=()=>{el.textContent=String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')};f();const id=setInterval(()=>{t--;f();if(t<=0){clearInterval(id);done&&done()}},1000);return ()=>clearInterval(id)}
-function pick(a){return a[Math.floor(Math.random()*a.length)]}
-
-let sRec=null,sStopTimer=null,sSaid='';
-function newTopic(){$('#sTopic').textContent=pick(TOPICS);$('#sText').textContent='';$('#sFeed').innerHTML=''}
-$('#sNew').onclick=newTopic;newTopic();
-$('#sStart').onclick=()=>{
- const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SR){alert('Please use Chrome');return}
- sSaid='';sRec=new SR();sRec.lang='en-IN';sRec.continuous=true;sRec.interimResults=true;
- sRec.onresult=e=>{sSaid=Array.from(e.results).map(r=>r[0].transcript).join(' ');$('#sText').textContent=sSaid};
- sRec.start();sStopTimer=countdown($('#sTimer'),90,()=>$('#sStop').click());
-};
-$('#sStop').onclick=()=>{
- if(sRec)sRec.stop();if(sStopTimer)sStopTimer();
- const n=sSaid.split(/\s+/).filter(Boolean).length;
- const fillers=(sSaid.toLowerCase().match(/\b(um|uh|like|you know|basically)\b/g)||[]).length;
- $('#sFeed').innerHTML='<b>Quick check:</b> you spoke '+n+' words with '+fillers+' filler words. Copy your text and ask Claude for full grammar feedback.';
- logSession('speaking',{words:n,fillers});
-};
-
-function newSit(){$('#wSituation').textContent=pick(SITS);$('#wText').value='';$('#wFeed').innerHTML=''}
-$('#wNew').onclick=newSit;newSit();
-let wStop=null;
-$('#wStart').onclick=()=>{if(wStop)wStop();wStop=countdown($('#wTimer'),240)};
-$('#wDone').onclick=()=>{
- const txt=$('#wText').value.trim();
- if(!txt){alert('Write something first');return}
- if(wStop)wStop();
- const sentences=txt.split(/[.!?]+/).filter(s=>s.trim()).length;
- $('#wFeed').innerHTML='<b>Saved.</b> '+txt.split(/\s+/).length+' words in '+sentences+' sentences. For grammar fixes and a better version, copy your text and ask Claude: "Correct this and give me a better professional version."';
- logSession('writing',{words:txt.split(/\s+/).length});
-};
-
 let vStart=0;
-function showWords(){
- const day=Math.floor(Date.now()/86400000);
- const out=[];for(let i=0;i<5;i++)out.push(WORDS[(day*5+vStart+i)%WORDS.length]);
- $('#vList').innerHTML=out.map(w=>`<p><b>${w[0]}</b> - ${w[1]}<br><i>${w[2]}</i> <button class="act" onclick="say('${w[0]}')">&#128266;</button></p>`).join('');
-}
-$('#vMore').onclick=()=>{vStart+=5;showWords()};showWords();
-
-function showProgress(){
- const l=store.get('log',[]);
- const days={};l.forEach(x=>{days[x.date]=days[x.date]||{reading:0,speaking:0,writing:0};days[x.date][x.type]++});
- const miss={};l.filter(x=>x.type==='reading').forEach(x=>x.wrong.forEach(w=>{const k=w.toLowerCase();miss[k]=(miss[k]||0)+1}));
- const top=Object.entries(miss).sort((a,b)=>b[1]-a[1]).slice(0,10);
- $('#pBody').innerHTML='<h3>Sessions by day</h3>'+(Object.keys(days).sort().reverse().map(d=>`<p><b>${d}</b>: reading ${days[d].reading}, speaking ${days[d].speaking}, writing ${days[d].writing}</p>`).join('')||'No sessions yet.')+'<h3>Words you miss most</h3>'+(top.map(t=>t[0]+' ('+t[1]+')').join(', ')||'None yet.');
-}
-</script>
-</body>
-</html>
+function savedList(){return store.get('saved',[])
