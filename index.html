@@ -257,5 +257,29 @@ const WORDS=[
 ['Forecast','to predict future figures','We forecast higher costs next quarter.'],
 ['Deliverable','a result you must hand over','The report is our main deliverable.']
 ];
-let vStart=0;
-function savedList(){return store.get('saved',[])
+let vStart=0;p
+function savedList(){return store.get('saved',[])}
+function toggleSave(i){let s=savedList();const w=WORDS[i];const k=s.findIndex(x=>x[0]===w[0]);if(k>=0)s.splice(k,1);else s.push(w);store.set('saved',s);showWords()}
+function showWords(){
+ const day=Math.floor(Date.now()/86400000);const s=savedList();
+ const out=[];for(let i=0;i<5;i++){out.push((day*5+vStart+i)%WORDS.length)}
+ $('#vList').innerHTML=out.map(idx=>{const w=WORDS[idx];const isS=s.some(x=>x[0]===w[0]);return `<p><b>${w[0]}</b> - ${w[1]}<br><i>${w[2]}</i><br><button class="act alt" onclick="say('${w[0]}')">&#128266; Listen</button><button class="act ${isS?'':'alt'}" onclick="toggleSave(${idx})">${isS?'Saved &#10003;':'Save'}</button></p>`}).join('');
+}
+$('#vMore').onclick=()=>{vStart+=5;showWords()};showWords();
+function removeSaved(k){let s=savedList();s.splice(k,1);store.set('saved',s);showSaved()}
+function showSaved(){
+ const s=savedList();
+ $('#svList').innerHTML=s.length?s.map((w,k)=>`<p><b>${w[0]}</b> <button class="act alt" onclick="say('${w[0]}')">&#128266; Listen</button><br>Meaning: ${w[1]}<br><i>${w[2]}</i><br><button class="act alt" onclick="removeSaved(${k})">Remove</button></p><hr>`).join(''):'No saved words yet. Tap Save on a word in the Vocabulary tab.';
+}
+
+/* ---------- PROGRESS ---------- */
+function showProgress(){
+ const l=store.get('log',[]);
+ const days={};l.forEach(x=>{days[x.date]=days[x.date]||{reading:0,speaking:0,writing:0};days[x.date][x.type]++});
+ const miss={};l.filter(x=>x.type==='reading').forEach(x=>(x.wrong||[]).forEach(w=>{const k=w.toLowerCase();miss[k]=(miss[k]||0)+1}));
+ const top=Object.entries(miss).sort((a,b)=>b[1]-a[1]).slice(0,10);
+ $('#pBody').innerHTML='<h3>Sessions by day</h3>'+(Object.keys(days).sort().reverse().map(d=>`<p><b>${d}</b>: reading ${days[d].reading}, speaking ${days[d].speaking}, writing ${days[d].writing}</p>`).join('')||'No sessions yet.')+'<h3>Words you miss most</h3>'+(top.map(t=>t[0]+' ('+t[1]+')').join(', ')||'None yet.');
+}
+</script>
+</body>
+</html>
