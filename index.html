@@ -257,7 +257,7 @@ const WORDS=[
 ['Forecast','to predict future figures','We forecast higher costs next quarter.'],
 ['Deliverable','a result you must hand over','The report is our main deliverable.']
 ];
-let vStart=0;p
+let vStart=0;
 function savedList(){return store.get('saved',[])}
 function toggleSave(i){let s=savedList();const w=WORDS[i];const k=s.findIndex(x=>x[0]===w[0]);if(k>=0)s.splice(k,1);else s.push(w);store.set('saved',s);showWords()}
 function showWords(){
